@@ -111,7 +111,10 @@ def create_app(storage=None, dispatcher=None):
             )
 
         required = ("recipient", "channel", "text")
-        missing = [field for field in required if field not in data]
+        missing = [
+            field for field in required
+            if field not in data
+        ]
 
         if missing:
             return error_response(
@@ -121,7 +124,10 @@ def create_app(storage=None, dispatcher=None):
                 {"fields": missing},
             )
 
-        if not all(isinstance(data[field], str) for field in required):
+        if not all(
+            isinstance(data[field], str)
+            for field in required
+        ):
             return error_response(
                 "validation_error",
                 "Поля recipient, channel и text должны быть строками",
@@ -134,6 +140,7 @@ def create_app(storage=None, dispatcher=None):
             ensure_ascii=False,
             separators=(",", ":"),
         )
+
         request_hash = hashlib.sha256(
             canonical_body.encode("utf-8")
         ).hexdigest()
@@ -148,6 +155,7 @@ def create_app(storage=None, dispatcher=None):
                     data["text"],
                 ),
             )
+
         except ValidationError as error:
             return error_response(
                 "validation_error",
@@ -155,6 +163,7 @@ def create_app(storage=None, dispatcher=None):
                 400,
                 {"field": error.field},
             )
+
         except UnknownOperationError:
             return error_response(
                 "unknown_operation",
@@ -162,6 +171,7 @@ def create_app(storage=None, dispatcher=None):
                 400,
                 {"field": "channel"},
             )
+
         except IdempotencyConflictError:
             return error_response(
                 "idempotency_conflict",
@@ -225,8 +235,12 @@ def create_app(storage=None, dispatcher=None):
                 400,
             )
 
-                allowed_statuses = {
-            "accepted", "sending", "delivered", "failed", "cancelled"
+        allowed_statuses = {
+            "accepted",
+            "sending",
+            "delivered",
+            "failed",
+            "cancelled",
         }
 
         if status and status not in allowed_statuses:
@@ -237,23 +251,39 @@ def create_app(storage=None, dispatcher=None):
                 {"field": "status"},
             )
 
-        jobs = storage.list_jobs(status, limit, offset)
+        jobs = storage.list_jobs(
+            status,
+            limit,
+            offset,
+        )
 
         return jsonify({
-            "items": [job_to_dict(job) for job in jobs],
-            "next_cursor": str(offset + limit) if len(jobs) == limit else None,
+            "items": [
+                job_to_dict(job)
+                for job in jobs
+            ],
+            "next_cursor": (
+                str(offset + limit)
+                if len(jobs) == limit
+                else None
+            ),
         }), 200
 
     @app.route("/jobs/<job_id>/cancel", methods=["POST"])
     def cancel_job(job_id):
         try:
-            job = storage.transition_job(job_id, "cancel")
+            job = storage.transition_job(
+                job_id,
+                "cancel",
+            )
+
         except JobNotFoundError:
             return error_response(
                 "not_found",
                 "Задание не найдено",
                 404,
             )
+
         except InvalidTransitionError:
             return error_response(
                 "invalid_transition",
