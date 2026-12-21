@@ -3,7 +3,7 @@ import unittest
 from dispatcher import Dispatcher
 from registry import Registry, UnknownOperationError
 from tool import ToolResult, ValidationError, TimeoutError
-)
+
 
 
 class FakeTool:
