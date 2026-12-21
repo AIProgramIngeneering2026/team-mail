@@ -134,6 +134,19 @@ def create_app(storage=None, dispatcher=None):
                 400,
             )
 
+        empty_fields = [
+            field for field in required
+            if not data[field].strip()
+        ]
+
+        if empty_fields:
+            return error_response(
+                "validation_error",
+                "Поля recipient, channel и text не должны быть пустыми",
+                400,
+                {"fields": empty_fields},
+            )
+
         canonical_body = json.dumps(
             data,
             sort_keys=True,
