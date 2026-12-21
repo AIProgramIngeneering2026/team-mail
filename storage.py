@@ -4,6 +4,7 @@ import sqlite3
 import threading
 from pathlib import Path
 from typing import Callable, Protocol
+from contextlib import contextmanager
 
 from job import Job, InvalidTransitionError
 
@@ -87,13 +88,22 @@ class SQLiteStorage:
         self.db_path = str(db_path)
         self.run_migrations()
 
+    @contextmanager
     def connect(self):
         connection = sqlite3.connect(
             self.db_path,
             timeout=10,
         )
         connection.row_factory = sqlite3.Row
-        return connection
+
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def run_migrations(self):
         migrations_dir = Path(__file__).parent / "migrations"
