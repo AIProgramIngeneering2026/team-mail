@@ -225,6 +225,18 @@ def create_app(storage=None, dispatcher=None):
                 400,
             )
 
+                allowed_statuses = {
+            "accepted", "sending", "delivered", "failed", "cancelled"
+        }
+
+        if status and status not in allowed_statuses:
+            return error_response(
+                "validation_error",
+                "Неизвестный статус задания",
+                400,
+                {"field": "status"},
+            )
+
         jobs = storage.list_jobs(status, limit, offset)
 
         return jsonify({
