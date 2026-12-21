@@ -1,6 +1,6 @@
 import unittest
 
-from team_mail.job import Job, InvalidTransitionError
+from job import Job, InvalidTransitionError
 
 
 class JobTests(unittest.TestCase):
