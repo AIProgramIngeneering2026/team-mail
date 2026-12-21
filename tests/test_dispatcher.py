@@ -1,11 +1,8 @@
 import unittest
 
-from team_mail.dispatcher import Dispatcher
-from team_mail.registry import Registry, UnknownOperationError
-from team_mail.tool import (
-    ToolResult,
-    ValidationError,
-    TimeoutError,
+from dispatcher import Dispatcher
+from registry import Registry, UnknownOperationError
+from tool import ToolResult, ValidationError, TimeoutError
 )
 
 
