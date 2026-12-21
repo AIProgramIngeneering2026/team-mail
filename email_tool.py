@@ -18,6 +18,12 @@ class EmailTool:
                 "text",
                 "Текст email не должен превышать 10000 символов",
             )
+            
+        if not text:
+            raise ValidationError(
+                "text",
+                "Текст уведомления не должен быть пустым",
+            )
 
     def send(self, recipient: str, text: str) -> ToolResult:
         # Реальную отправку подключим позже.

@@ -13,6 +13,12 @@ class TelegramTool:
                 "Укажите chat_id получателя",
             )
 
+        if not text:
+            raise ValidationError(
+                "text",
+                "Текст уведомления не должен быть пустым",
+            )
+
         if len(text) > 4096:
             raise ValidationError(
                 "text",
