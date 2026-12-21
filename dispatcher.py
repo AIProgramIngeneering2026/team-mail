@@ -1,5 +1,5 @@
-from .job import Job
-from .tool import TimeoutError, UnavailableError
+from job import Job
+from tool import TimeoutError, UnavailableError
 
 
 class Dispatcher:
