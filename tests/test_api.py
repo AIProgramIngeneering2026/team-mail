@@ -1,5 +1,6 @@
 
 import unittest
+from unittest.mock import Mock
 
 from api import create_app
 from storage import InMemoryStorage
@@ -93,6 +94,32 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(error["code"], "validation_error")
         self.assertEqual(error["details"]["field"], "recipient")
 
+    def test_empty_text_is_rejected(self):
+        response = self.create_request(
+            data={
+                "recipient": "user@example.com",
+                "channel": "email",
+                "text": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        error = response.get_json()["error"]
+        self.assertEqual(error["code"], "validation_error")
+
+    def test_empty_recipient_is_rejected(self):
+        response = self.create_request(
+            data={
+                "recipient": "",
+                "channel": "email",
+                "text": "Текст",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        error = response.get_json()["error"]
+        self.assertEqual(error["code"], "validation_error")
+
     def test_unknown_job_returns_404(self):
         response = self.client.get("/jobs/missing-id")
 
@@ -100,6 +127,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             response.get_json()["error"]["code"],
             "not_found",
+        )
+
+    def test_list_jobs_limit_cannot_exceed_100(self):
+        response = self.client.get("/jobs?limit=101")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.get_json()["error"]["code"],
+            "validation_error",
         )
 
     def test_same_idempotency_key_returns_same_job(self):
@@ -112,6 +148,19 @@ class ApiTests(unittest.TestCase):
             first.get_json()["id"],
             second.get_json()["id"],
         )
+        self.assertEqual(len(self.storage.jobs), 1)
+
+    def test_repeated_request_does_not_dispatch_twice(self):
+        dispatcher = self.app.config["dispatcher"]
+        original_dispatch = dispatcher.dispatch
+        dispatcher.dispatch = Mock(side_effect=original_dispatch)
+
+        first = self.create_request(key="repeat-key")
+        second = self.create_request(key="repeat-key")
+
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(dispatcher.dispatch.call_count, 1)
         self.assertEqual(len(self.storage.jobs), 1)
 
     def test_same_key_with_different_body_returns_422(self):
@@ -136,3 +185,4 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
