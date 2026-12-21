@@ -1,4 +1,4 @@
-from .tool import ToolResult, ValidationError, UnavailableError
+from tool import ToolResult, ValidationError, UnavailableError
 
 
 class TelegramTool:
