@@ -1,8 +1,8 @@
 import unittest
 
-from team_mail.email_tool import EmailTool
-from team_mail.telegram_tool import TelegramTool
-from team_mail.tool import ValidationError
+from email_tool import EmailTool
+from telegram_tool import TelegramTool
+from tool import ValidationError
 
 
 class ToolTests(unittest.TestCase):
