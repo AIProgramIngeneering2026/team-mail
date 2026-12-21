@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 
 class InvalidTransitionError(Exception):
@@ -22,6 +23,12 @@ class Job:
 
     state: str = "accepted"
     history: list = field(default_factory=list)
+    id: str = field(default_factory=lambda: str(uuid4()))
+    recipient: str | None = None
+    channel: str | None = None
+    text: str | None = None
+    result: dict | None = None
+    reason: str | None = None
 
     TRANSITIONS = {
         ("accepted", "start"): "sending",
@@ -34,9 +41,19 @@ class Job:
     }
 
     @classmethod
-    def create(cls):
+    def create(
+        cls,
+        recipient: str | None = None,
+        channel: str | None = None,
+        text: str | None = None,
+    ):
         """Создать новое уведомление."""
-        job = cls()
+
+        job = cls(
+            recipient=recipient,
+            channel=channel,
+            text=text,
+        )
         job.history.append(("create", "accepted"))
         return job
 
@@ -53,3 +70,4 @@ class Job:
         self.history.append((command, new_state))
 
         return self.state
+
