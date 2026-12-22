@@ -1,10 +1,21 @@
-from tool import ToolResult, ValidationError
+
+from email_provider import (
+    EmailProviderAdapter,
+    ProviderContractError,
+)
+from tool import (
+    ToolResult,
+    ValidationError,
+)
 
 
 class EmailTool:
     """Инструмент отправки уведомлений по email."""
 
     name = "email"
+
+    def __init__(self, adapter=None):
+        self.adapter = adapter or EmailProviderAdapter()
 
     def validate(self, recipient: str, text: str) -> None:
         if not recipient or "@" not in recipient:
@@ -18,7 +29,7 @@ class EmailTool:
                 "text",
                 "Текст email не должен превышать 10000 символов",
             )
-            
+
         if not text:
             raise ValidationError(
                 "text",
@@ -26,9 +37,16 @@ class EmailTool:
             )
 
     def send(self, recipient: str, text: str) -> ToolResult:
-        # Реальную отправку подключим позже.
-        # Сейчас имитируем успешную отправку.
-        return ToolResult(
-            ok=True,
-            provider_message_id="email-demo-001",
-        )
+        try:
+            message_id = self.adapter.send(recipient, text)
+
+            return ToolResult(
+                ok=True,
+                provider_message_id=message_id,
+            )
+
+        except ProviderContractError:
+            return ToolResult(
+                ok=False,
+                reason="provider_contract_error",
+            )
