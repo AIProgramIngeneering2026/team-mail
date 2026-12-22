@@ -14,6 +14,7 @@ from email_tool import EmailTool
 from registry import Registry, UnknownOperationError
 from storage import (
     SQLiteStorage,
+    PostgresStorage,
     IdempotencyConflictError,
     JobNotFoundError,
 )
@@ -61,12 +62,19 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
         response.headers["X-Correlation-ID"] = g.correlation_id
         return response
 
+    # Если задан DATABASE_URL, используем PostgreSQL.
+    # Иначе сохраняем SQLite для локального запуска и тестов.
     if storage is None:
-        db_path = os.environ.get(
-            "NOTIFICATIONS_DB",
-            "notifications.db",
-        )
-        storage = SQLiteStorage(db_path)
+        database_url = os.environ.get("DATABASE_URL")
+
+        if database_url:
+            storage = PostgresStorage(database_url)
+        else:
+            db_path = os.environ.get(
+                "NOTIFICATIONS_DB",
+                "notifications.db",
+            )
+            storage = SQLiteStorage(db_path)
 
     if dispatcher is None:
         registry = Registry()
@@ -101,6 +109,38 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
             500,
         )
 
+    # Liveness: приложение запущено и отвечает на запросы.
+    @app.route("/health/live", methods=["GET"])
+    def health_live():
+        return jsonify({"status": "ok"}), 200
+
+    # Readiness: приложение готово принимать запросы,
+    # а используемая база данных доступна.
+    @app.route("/health/ready", methods=["GET"])
+    def health_ready():
+        try:
+            storage.check_connection()
+        except Exception:
+            logger.warning(
+                json.dumps({
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "level": "WARNING",
+                    "event": "database_readiness_check",
+                    "correlation_id": g.correlation_id,
+                    "operation": "check_connection",
+                    "outcome": "failure",
+                    "error_code": "database_unavailable",
+                }, ensure_ascii=False)
+            )
+
+            return jsonify({
+                "status": "not_ready",
+                "reason": "database_unavailable",
+            }), 503
+
+        return jsonify({"status": "ready"}), 200
+
+    # Старый endpoint оставлен для обратной совместимости.
     @app.route("/health", methods=["GET"])
     def health():
         return jsonify({"status": "ok"}), 200
