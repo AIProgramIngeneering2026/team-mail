@@ -270,7 +270,7 @@ class ApiTests(unittest.TestCase):
         )
 
         records = [
-            json.loads(record)
+            json.loads(record.split(":", 2)[2])
             for record in captured.output
         ]
 
