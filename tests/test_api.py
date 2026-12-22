@@ -13,7 +13,7 @@ class ApiTests(unittest.TestCase):
 
     def setUp(self):
         self.storage = InMemoryStorage()
-        self.app = create_app(storage=self.storage)
+        self.app = self.create_test_app(self.storage)
         self.client = self.app.test_client()
 
     def create_request(self, key="test-key", data=None):
@@ -190,7 +190,7 @@ class ApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "integration.db"
             storage = SQLiteStorage(str(db_path))
-            app = create_app(storage=storage)
+            app = self.create_test_app(storage)
             client = app.test_client()
 
             # Act: создаём задание через API
@@ -232,6 +232,14 @@ class ApiTests(unittest.TestCase):
 
             self.assertIsNotNone(restored)
             self.assertEqual(restored.state, "delivered")
+    def create_test_app(self, storage):
+        adapter = Mock()
+        adapter.send.return_value = "email-demo-001"
+
+        return create_app(
+            storage=storage,
+            email_adapter=adapter,
+        )
 
 
 if __name__ == "__main__":
