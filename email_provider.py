@@ -1,8 +1,10 @@
 
 import json
 import os
+import socket
 import time
 import uuid
+
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -16,6 +18,8 @@ class ProviderContractError(Exception):
 class EmailProviderAdapter:
     """HTTP-адаптер внешнего почтового сервиса."""
 
+    RETRY_STATUSES = (429, 500, 502, 503, 504)
+
     def __init__(
         self,
         base_url=None,
@@ -24,11 +28,13 @@ class EmailProviderAdapter:
         max_retries=2,
     ):
         self.base_url = (
-            base_url or os.getenv(
+            base_url
+            or os.getenv(
                 "EMAIL_PROVIDER_URL",
                 "http://127.0.0.1:8081",
             )
         ).rstrip("/")
+
         self.attempt_timeout = attempt_timeout
         self.total_timeout = total_timeout
         self.max_retries = max_retries
@@ -67,54 +73,65 @@ class EmailProviderAdapter:
                     content_type = response.headers.get(
                         "Content-Type", ""
                     ).split(";")[0].strip().lower()
+
                     body = response.read()
 
-                if status != 202:
-                    raise ProviderContractError(
-                        f"Unexpected HTTP status: {status}"
-                    )
-
-                if content_type != "application/json":
-                    raise ProviderContractError(
-                        "Unexpected Content-Type"
-                    )
-
-                try:
-                    data = json.loads(body)
-                except (ValueError, UnicodeDecodeError) as exc:
-                    raise ProviderContractError(
-                        "Invalid JSON response"
-                    ) from exc
-
-                if (
-                    not isinstance(data, dict)
-                    or not isinstance(data.get("message_id"), str)
-                    or not data["message_id"].strip()
-                ):
-                    raise ProviderContractError(
-                        "Missing or invalid message_id"
-                    )
-
-                return data["message_id"]
-
             except HTTPError as exc:
-                if exc.code not in (429, 500, 502, 503, 504):
-                    raise UnavailableError(
-                        f"Provider rejected request: HTTP {exc.code}"
-                    ) from exc
+                exc.read()
 
-                if attempt >= self.max_retries:
+                if exc.code in self.RETRY_STATUSES:
+                    if attempt < self.max_retries:
+                        continue
                     raise UnavailableError() from exc
 
-            except (TimeoutError,):
-                raise
+                raise ProviderContractError(
+                    f"Unexpected HTTP status: {exc.code}"
+                ) from exc
 
-            except (URLError, OSError):
-                if attempt >= self.max_retries:
-                    raise UnavailableError()
+            except (socket.timeout, TimeoutError) as exc:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError() from exc
 
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError()
+                if attempt < self.max_retries:
+                    continue
+
+                raise TimeoutError() from exc
+
+            except (URLError, OSError) as exc:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError() from exc
+
+                if attempt < self.max_retries:
+                    continue
+
+                raise UnavailableError() from exc
+
+            if status != 202:
+                raise ProviderContractError(
+                    f"Unexpected HTTP status: {status}"
+                )
+
+            if content_type != "application/json":
+                raise ProviderContractError(
+                    "Unexpected Content-Type"
+                )
+
+            try:
+                data = json.loads(body)
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise ProviderContractError(
+                    "Invalid JSON response"
+                ) from exc
+
+            if (
+                not isinstance(data, dict)
+                or not isinstance(data.get("message_id"), str)
+                or not data["message_id"].strip()
+            ):
+                raise ProviderContractError(
+                    "Missing or invalid message_id"
+                )
+
+            return data["message_id"]
 
         raise UnavailableError()
