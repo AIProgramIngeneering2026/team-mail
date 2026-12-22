@@ -1,6 +1,6 @@
-
+import json
 import unittest
-
+from unittest.mock import patch
 from dispatcher import Dispatcher
 from registry import Registry, UnknownOperationError
 from tool import (
@@ -148,6 +148,71 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertEqual(job.reason, "provider_rejected")
         self.assertIsNone(job.result)
+    
+    def test_successful_dispatch_logs_started_and_succeeded(self):
+        with patch("dispatcher.logger") as logger:
+            job = self.dispatcher.dispatch(
+                "fake",
+                "user@example.com",
+                "СЕКРЕТНЫЙ_ТЕКСТ",
+            )
+
+        self.assertEqual(job.state, "delivered")
+        self.assertEqual(logger.log.call_count, 2)
+
+        events = [
+            json.loads(call.args[2])
+            for call in logger.log.call_args_list
+        ]
+
+        self.assertEqual(
+            [event["event"] for event in events],
+            ["job_started", "job_succeeded"],
+        )
+
+        self.assertEqual(events[0]["job_id"], job.id)
+        self.assertEqual(events[1]["job_id"], job.id)
+        self.assertEqual(events[0]["operation"], "fake")
+        self.assertEqual(events[1]["outcome"], "delivered")
+
+        self.assertNotIn(
+            "СЕКРЕТНЫЙ_ТЕКСТ",
+            str(events),
+        )
+        self.assertNotIn(
+            "user@example.com",
+            str(events),
+        )
+
+    def test_failed_dispatch_logs_error_code(self):
+        registry = Registry()
+        registry.register(FakeTool(mode="timeout"))
+        dispatcher = Dispatcher(registry)
+
+        with patch("dispatcher.logger") as logger:
+            job = dispatcher.dispatch(
+                "fake",
+                "user@example.com",
+                "Привет",
+            )
+
+        self.assertEqual(job.state, "failed")
+        self.assertEqual(logger.log.call_count, 2)
+
+        events = [
+            json.loads(call.args[2])
+            for call in logger.log.call_args_list
+        ]
+
+        self.assertEqual(
+            [event["event"] for event in events],
+            ["job_started", "job_failed"],
+        )
+
+        self.assertEqual(events[1]["error_code"], "timeout")
+        self.assertEqual(events[1]["job_id"], job.id)
+        self.assertEqual(events[1]["level"], "WARNING")
+
 
 
 if __name__ == "__main__":
