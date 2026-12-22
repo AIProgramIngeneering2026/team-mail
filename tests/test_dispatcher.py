@@ -161,7 +161,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(logger.log.call_count, 2)
 
         events = [
-            json.loads(call.args[2])
+            json.loads(call.args[1])
             for call in logger.log.call_args_list
         ]
 
@@ -200,7 +200,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(logger.log.call_count, 2)
 
         events = [
-            json.loads(call.args[2])
+            json.loads(call.args[1])
             for call in logger.log.call_args_list
         ]
 
