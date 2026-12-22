@@ -1,4 +1,6 @@
+import time
 
+from tool import TimeoutError
 import json
 import unittest
 
