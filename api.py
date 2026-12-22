@@ -177,6 +177,7 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
                     data["channel"],
                     data["recipient"],
                     data["text"],
+                    correlation_id=g.correlation_id,
                 ),
             )
 
