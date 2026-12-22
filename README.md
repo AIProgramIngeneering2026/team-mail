@@ -64,8 +64,16 @@ python api.py
 ### Запуск тестов
 
 ```bash
-python -m unittest discover -s tests -v
+coverage run --branch -m unittest discover -s tests -v
+coverage report -m
 ```
+Для измерения покрытия используется coverage.py.
+
+Порог покрытия в CI — 80%.
+Если общее покрытие ниже 80%, проверка GitHub Actions завершается ошибкой.
+
+В CI GitHub Actions автоматически запускаются тесты и формируется
+отчёт о покрытии.
 
 ### Основные API-методы
 

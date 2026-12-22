@@ -1,3 +1,4 @@
+
 import unittest
 
 from job import Job, InvalidTransitionError
@@ -15,6 +16,31 @@ class JobTests(unittest.TestCase):
 
         job.transition("finish")
         self.assertEqual(job.state, "delivered")
+
+    def test_valid_transitions_return_expected_states(self):
+        # Arrange: все разрешённые переходы и подготовка начальных состояний
+        cases = [
+            ([], "start", "sending"),
+            ([("start",)], "finish", "delivered"),
+            ([("start",)], "fail", "failed"),
+            ([], "cancel", "cancelled"),
+            ([("start",)], "cancel", "cancelled"),
+            ([("start",), ("fail",)], "retry", "accepted"),
+            ([("start",)], "restart", "failed"),
+        ]
+
+        # Act / Assert
+        for history, command, expected_state in cases:
+            with self.subTest(command=command, history=history):
+                job = Job.create()
+
+                for previous_command in history:
+                    job.transition(previous_command[0])
+
+                result = job.transition(command)
+
+                self.assertEqual(result, expected_state)
+                self.assertEqual(job.state, expected_state)
 
     def test_z1_two_tools_cannot_start(self):
         job = Job.create()
@@ -70,6 +96,29 @@ class JobTests(unittest.TestCase):
 
         self.assertEqual(job.state, "delivered")
 
+    def test_invalid_transition_does_not_change_history(self):
+        job = Job.create()
+        original_history = list(job.history)
+
+        with self.assertRaises(InvalidTransitionError):
+            job.transition("finish")
+
+        self.assertEqual(job.history, original_history)
+
+    def test_invalid_transition_error_contains_state_and_command(self):
+        job = Job.create()
+
+        with self.assertRaises(InvalidTransitionError) as context:
+            job.transition("finish")
+
+        self.assertEqual(context.exception.current_state, "accepted")
+        self.assertEqual(context.exception.command, "finish")
+        self.assertEqual(
+            context.exception.code,
+            "invalid_transition",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
+
