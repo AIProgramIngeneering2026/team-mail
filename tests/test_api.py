@@ -3,8 +3,11 @@ import unittest
 from unittest.mock import Mock
 
 from api import create_app
-from storage import InMemoryStorage
 
+import tempfile
+from pathlib import Path
+
+from storage import InMemoryStorage, SQLiteStorage
 
 class ApiTests(unittest.TestCase):
 
@@ -181,6 +184,54 @@ class ApiTests(unittest.TestCase):
             second.get_json()["error"]["code"],
             "idempotency_conflict",
         )
+
+    def test_api_create_and_get_job_with_sqlite_storage(self):
+        # Arrange
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "integration.db"
+            storage = SQLiteStorage(str(db_path))
+            app = create_app(storage=storage)
+            client = app.test_client()
+
+            # Act: создаём задание через API
+            response = client.post(
+                "/jobs",
+                json={
+                    "recipient": "user@example.com",
+                    "channel": "email",
+                    "text": "SQLite integration test",
+                },
+                headers={"Idempotency-Key": "sqlite-test-key"},
+            )
+
+            # Assert: задание создано
+            self.assertEqual(response.status_code, 201)
+            job_id = response.get_json()["id"]
+
+            # Act: получаем состояние и результат
+            status_response = client.get(f"/jobs/{job_id}")
+            result_response = client.get(
+                f"/jobs/{job_id}/result"
+            )
+
+            # Assert
+            self.assertEqual(status_response.status_code, 200)
+            self.assertEqual(
+                status_response.get_json()["status"],
+                "delivered",
+            )
+
+            self.assertEqual(result_response.status_code, 200)
+            self.assertIsNotNone(
+                result_response.get_json()["result"]
+            )
+
+            # Проверяем, что задание действительно находится в SQLite
+            new_storage = SQLiteStorage(str(db_path))
+            restored = new_storage.get_job(job_id)
+
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.state, "delivered")
 
 
 if __name__ == "__main__":
