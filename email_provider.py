@@ -34,7 +34,6 @@ class EmailProviderAdapter:
                 "http://127.0.0.1:8081",
             )
         ).rstrip("/")
-
         self.attempt_timeout = attempt_timeout
         self.total_timeout = total_timeout
         self.max_retries = max_retries
@@ -73,13 +72,12 @@ class EmailProviderAdapter:
                     content_type = response.headers.get(
                         "Content-Type", ""
                     ).split(";")[0].strip().lower()
-
                     body = response.read()
 
             except HTTPError as exc:
-                exc.read()
-
                 if exc.code in self.RETRY_STATUSES:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError() from exc
                     if attempt < self.max_retries:
                         continue
                     raise UnavailableError() from exc
@@ -88,22 +86,18 @@ class EmailProviderAdapter:
                     f"Unexpected HTTP status: {exc.code}"
                 ) from exc
 
-            except (socket.timeout, TimeoutError) as exc:
+            except socket.timeout as exc:
                 if time.monotonic() >= deadline:
                     raise TimeoutError() from exc
-
                 if attempt < self.max_retries:
                     continue
-
                 raise TimeoutError() from exc
 
             except (URLError, OSError) as exc:
                 if time.monotonic() >= deadline:
                     raise TimeoutError() from exc
-
                 if attempt < self.max_retries:
                     continue
-
                 raise UnavailableError() from exc
 
             if status != 202:
@@ -135,3 +129,4 @@ class EmailProviderAdapter:
             return data["message_id"]
 
         raise UnavailableError()
+
