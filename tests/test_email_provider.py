@@ -200,6 +200,101 @@ class EmailProviderTests(unittest.TestCase):
 
             with self.assertRaises(AdapterTimeoutError):
                 adapter.send("user@example.com", "Hello")
+        def test_retry_after_temporary_503(self):
+        responses = [
+            {
+                "status": 503,
+                "body": {"error": "temporary"},
+            },
+            {
+                "status": 202,
+                "body": {"message_id": "success-123"},
+            },
+        ]
+
+        with FakeEmailProvider(responses) as fake:
+            adapter = EmailProviderAdapter(
+                base_url=fake.url,
+                attempt_timeout=1,
+                total_timeout=3,
+                max_retries=1,
+            )
+
+            result = adapter.send("user@example.com", "Hello")
+
+            self.assertEqual(result, "success-123")
+            self.assertEqual(len(fake.requests), 2)
+
+            first_key = fake.requests[0]["headers"]["Idempotency-Key"]
+            second_key = fake.requests[1]["headers"]["Idempotency-Key"]
+
+            self.assertEqual(first_key, second_key)
+
+    def test_no_retry_after_400(self):
+        response = {
+            "status": 400,
+            "body": {"error": "bad request"},
+        }
+
+        with FakeEmailProvider([response]) as fake:
+            adapter = EmailProviderAdapter(
+                base_url=fake.url,
+                max_retries=2,
+            )
+
+            with self.assertRaises(ProviderContractError):
+                adapter.send("user@example.com", "Hello")
+
+            self.assertEqual(len(fake.requests), 1)
+
+    def test_attempt_timeout(self):
+        response = {
+            "status": 202,
+            "delay": 0.3,
+            "body": {"message_id": "too-late"},
+        }
+
+        with FakeEmailProvider([response]) as fake:
+            adapter = EmailProviderAdapter(
+                base_url=fake.url,
+                attempt_timeout=0.1,
+                total_timeout=1,
+                max_retries=0,
+            )
+
+            with self.assertRaises(TimeoutError):
+                adapter.send("user@example.com", "Hello")
+
+    def test_total_timeout(self):
+        responses = [
+            {
+                "status": 503,
+                "delay": 0.15,
+                "body": {"error": "temporary"},
+            },
+            {
+                "status": 503,
+                "delay": 0.15,
+                "body": {"error": "temporary"},
+            },
+        ]
+
+        with FakeEmailProvider(responses) as fake:
+            adapter = EmailProviderAdapter(
+                base_url=fake.url,
+                attempt_timeout=0.2,
+                total_timeout=0.25,
+                max_retries=3,
+            )
+
+            started = time.monotonic()
+
+            with self.assertRaises(TimeoutError):
+                adapter.send("user@example.com", "Hello")
+
+            elapsed = time.monotonic() - started
+
+            self.assertLess(elapsed, 0.6)
 
 
 
