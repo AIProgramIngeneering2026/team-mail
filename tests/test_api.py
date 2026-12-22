@@ -328,6 +328,37 @@ class ApiTests(unittest.TestCase):
 
         self.assertNotIn(secret, log_output)
 
+    
+    def test_health_live_returns_200(self):
+        response = self.client.get("/health/live")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "ok")
+
+    def test_health_ready_returns_200_when_database_is_available(self):
+        response = self.client.get("/health/ready")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "ready")
+
+    def test_health_ready_returns_503_when_database_is_unavailable(self):
+        self.storage.check_connection = Mock(
+            side_effect=RuntimeError("Database unavailable")
+        )
+
+        response = self.client.get("/health/ready")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.get_json()["status"],
+            "not_ready",
+        )
+        self.assertEqual(
+            response.get_json()["reason"],
+            "database_unavailable",
+        )
+
+
     def create_test_app(self, storage):
         adapter = Mock()
         adapter.send.return_value = "email-demo-001"
