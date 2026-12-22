@@ -41,7 +41,7 @@ def error_response(code, message, status, details=None):
     }), status
 
 
-def create_app(storage=None, dispatcher=None):
+def create_app(storage=None, dispatcher=None, email_adapter=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 
@@ -54,7 +54,7 @@ def create_app(storage=None, dispatcher=None):
 
     if dispatcher is None:
         registry = Registry()
-        registry.register(EmailTool())
+        registry.register(EmailTool(adapter=email_adapter))
         registry.register(TelegramTool())
         dispatcher = Dispatcher(registry)
 
