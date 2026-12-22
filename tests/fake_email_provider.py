@@ -63,7 +63,10 @@ class FakeEmailProvider:
                     "Content-Length", str(len(response_body))
                 )
                 self.end_headers()
-                self.wfile.write(response_body)
+                try:
+                    self.wfile.write(response_body)
+                except OSError:
+                    pass
 
             def log_message(self, format, *args):
                 pass
