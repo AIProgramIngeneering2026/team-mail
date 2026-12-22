@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import uuid
+import logging
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request, g
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -18,6 +20,9 @@ from storage import (
 from telegram_tool import TelegramTool
 from tool import ValidationError
 from job import InvalidTransitionError
+
+
+logger = logging.getLogger("job_events")
 
 
 def job_to_dict(job):
@@ -45,16 +50,16 @@ def error_response(code, message, status, details=None):
 def create_app(storage=None, dispatcher=None, email_adapter=None):
     app = Flask(__name__)
 
+    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+
     @app.before_request
     def assign_correlation_id():
         g.correlation_id = str(uuid.uuid4())
-    
+
     @app.after_request
     def add_correlation_id(response):
         response.headers["X-Correlation-ID"] = g.correlation_id
         return response
-    
-    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 
     if storage is None:
         db_path = os.environ.get(
@@ -211,11 +216,37 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
         job = storage.get_job(job_id)
 
         if job is None:
+            record = {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "level": "WARNING",
+                "event": "job_status_read",
+                "job_id": job_id,
+                "correlation_id": g.correlation_id,
+                "operation": "get_status",
+                "outcome": "not_found",
+                "error_code": "not_found",
+            }
+
+            logger.warning(json.dumps(record, ensure_ascii=False))
+
             return error_response(
                 "not_found",
                 "Задание не найдено",
                 404,
             )
+
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": "INFO",
+            "event": "job_status_read",
+            "job_id": job.id,
+            "correlation_id": g.correlation_id,
+            "operation": "get_status",
+            "outcome": "success",
+            "error_code": None,
+        }
+
+        logger.info(json.dumps(record, ensure_ascii=False))
 
         return jsonify(job_to_dict(job)), 200
 
@@ -323,3 +354,4 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
 
 if __name__ == "__main__":
     create_app().run(debug=False)
+
