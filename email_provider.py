@@ -75,29 +75,29 @@ class EmailProviderAdapter:
                     body = response.read()
 
             except HTTPError as exc:
-                if exc.code in self.RETRY_STATUSES:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError() from exc
-                    if attempt < self.max_retries:
-                        continue
-                    raise UnavailableError() from exc
+                if exc.code not in self.RETRY_STATUSES:
+                    raise ProviderContractError(
+                        f"Unexpected HTTP status: {exc.code}"
+                    ) from exc
 
-                raise ProviderContractError(
-                    f"Unexpected HTTP status: {exc.code}"
-                ) from exc
-
-            except socket.timeout as exc:
                 if time.monotonic() >= deadline:
                     raise TimeoutError() from exc
+
                 if attempt < self.max_retries:
                     continue
+
+                raise UnavailableError() from exc
+
+            except socket.timeout as exc:
                 raise TimeoutError() from exc
 
             except (URLError, OSError) as exc:
                 if time.monotonic() >= deadline:
                     raise TimeoutError() from exc
+
                 if attempt < self.max_retries:
                     continue
+
                 raise UnavailableError() from exc
 
             if status != 202:
