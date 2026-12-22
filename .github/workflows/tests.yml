@@ -22,13 +22,14 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt
+          python -m pip install "coverage>=7.6,<8.0"
 
       - name: Run tests with coverage
-        run: coverage run --branch -m unittest discover -s tests -v
+        run: python -m coverage run --branch -m unittest discover -s tests -v
 
       - name: Check coverage threshold
-        run: coverage report --fail-under=80 -m
+        run: python -m coverage report --fail-under=80 -m
 
   docker-postgres:
     name: Docker and PostgreSQL integration
@@ -73,8 +74,8 @@ jobs:
 
       - name: Run tests in Docker container
         run: |
-          docker compose exec -T app coverage run --branch -m unittest discover -s tests -v
-          docker compose exec -T app coverage report --fail-under=80 -m
+          docker compose exec -T app python -m coverage run --branch -m unittest discover -s tests -v
+          docker compose exec -T app python -m coverage report --fail-under=80 -m
 
       - name: Show container logs on failure
         if: failure()
@@ -83,10 +84,3 @@ jobs:
       - name: Stop containers
         if: always()
         run: docker compose down -v
-
-
-      - name: Run tests with coverage
-        run: coverage run --branch -m unittest discover -s tests -v
-
-      - name: Check coverage threshold
-        run: coverage report --fail-under=80 -m
