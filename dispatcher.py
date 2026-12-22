@@ -17,6 +17,7 @@ def log_job_event(
     operation,
     outcome,
     error_code=None,
+    correlation_id=None,
 ):
     """Записывает структурированное событие Job."""
 
@@ -25,6 +26,7 @@ def log_job_event(
         "level": level,
         "event": event,
         "job_id": job.id,
+        "correlation_id": correlation_id,
         "operation": operation,
         "outcome": outcome,
         "error_code": error_code,
@@ -47,6 +49,7 @@ class Dispatcher:
         operation: str,
         recipient: str,
         text: str,
+        correlation_id=None,
     ) -> Job:
         tool = self.registry.get(operation)
         tool.validate(recipient, text)
@@ -64,6 +67,7 @@ class Dispatcher:
             job,
             operation,
             "started",
+            correlation_id=correlation_id,
         )
 
         try:
@@ -81,6 +85,7 @@ class Dispatcher:
                     job,
                     operation,
                     "delivered",
+                    correlation_id=correlation_id,
                 )
             else:
                 job.reason = result.reason or "send_failed"
@@ -93,6 +98,7 @@ class Dispatcher:
                     operation,
                     "failed",
                     job.reason,
+                    correlation_id=correlation_id,
                 )
 
         except TimeoutError:
@@ -106,6 +112,7 @@ class Dispatcher:
                 operation,
                 "failed",
                 job.reason,
+                correlation_id=correlation_id,
             )
 
         except UnavailableError:
@@ -119,6 +126,7 @@ class Dispatcher:
                 operation,
                 "failed",
                 job.reason,
+                correlation_id=correlation_id,
             )
 
         except Exception:
@@ -132,6 +140,7 @@ class Dispatcher:
                 operation,
                 "failed",
                 job.reason,
+                correlation_id=correlation_id,
             )
 
         return job
