@@ -2,8 +2,9 @@
 import hashlib
 import json
 import os
+import uuid
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from dispatcher import Dispatcher
@@ -43,6 +44,16 @@ def error_response(code, message, status, details=None):
 
 def create_app(storage=None, dispatcher=None, email_adapter=None):
     app = Flask(__name__)
+
+    @app.before_request
+    def assign_correlation_id():
+        g.correlation_id = str(uuid.uuid4())
+    
+    @app.after_request
+    def add_correlation_id(response):
+        response.headers["X-Correlation-ID"] = g.correlation_id
+        return response
+    
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 
     if storage is None:
