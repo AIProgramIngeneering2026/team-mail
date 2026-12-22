@@ -8,7 +8,7 @@ from email_provider import (
 )
 from email_tool import EmailTool
 from tests.fake_email_provider import FakeEmailProvider
-
+from tool import TimeoutError as AdapterTimeoutError, UnavailableError
 
 class EmailProviderTests(unittest.TestCase):
 
