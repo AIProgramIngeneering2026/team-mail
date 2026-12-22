@@ -71,6 +71,68 @@ jobs:
 
       - name: Check readiness endpoint
         run: curl --fail http://127.0.0.1:5000/health/ready
+      
+      - name: Stop PostgreSQL
+        run: docker compose stop db
+
+      - name: Check readiness when PostgreSQL is stopped
+        run: |
+          for attempt in $(seq 1 15); do
+            status=$(curl -s -o /tmp/ready-response.json -w "%{http_code}" http://127.0.0.1:5000/health/ready)
+
+            if [ "$status" = "503" ]; then
+              echo "Readiness correctly returned 503."
+              cat /tmp/ready-response.json
+              break
+            fi
+
+            if [ "$attempt" = "15" ]; then
+              echo "Expected HTTP 503, received HTTP $status"
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+      - name: Restart PostgreSQL
+        run: docker compose start db
+
+      - name: Wait for PostgreSQL recovery
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker compose exec -T db pg_isready -U team_mail -d team_mail; then
+              echo "PostgreSQL is accepting connections."
+              break
+            fi
+
+            if [ "$attempt" = "30" ]; then
+              echo "PostgreSQL did not recover."
+              docker compose logs db
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+      - name: Check application recovery without restart
+        run: |
+          for attempt in $(seq 1 30); do
+            status=$(curl -s -o /tmp/ready-response.json -w "%{http_code}" http://127.0.0.1:5000/health/ready)
+
+            if [ "$status" = "200" ]; then
+              echo "Application recovered without restart."
+              cat /tmp/ready-response.json
+              docker compose ps app
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          echo "Application did not recover."
+          docker compose logs
+          exit 1
+
 
       - name: Run tests in Docker container
         run: |
