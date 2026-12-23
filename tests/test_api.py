@@ -1,13 +1,14 @@
 
+import json
+import logging
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from api import create_app
-
-import tempfile
-from pathlib import Path
-
 from storage import InMemoryStorage, SQLiteStorage
+
 
 class ApiTests(unittest.TestCase):
 
@@ -186,14 +187,12 @@ class ApiTests(unittest.TestCase):
         )
 
     def test_api_create_and_get_job_with_sqlite_storage(self):
-        # Arrange
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "integration.db"
             storage = SQLiteStorage(str(db_path))
             app = self.create_test_app(storage)
             client = app.test_client()
 
-            # Act: создаём задание через API
             response = client.post(
                 "/jobs",
                 json={
@@ -204,17 +203,14 @@ class ApiTests(unittest.TestCase):
                 headers={"Idempotency-Key": "sqlite-test-key"},
             )
 
-            # Assert: задание создано
             self.assertEqual(response.status_code, 201)
             job_id = response.get_json()["id"]
 
-            # Act: получаем состояние и результат
             status_response = client.get(f"/jobs/{job_id}")
             result_response = client.get(
                 f"/jobs/{job_id}/result"
             )
 
-            # Assert
             self.assertEqual(status_response.status_code, 200)
             self.assertEqual(
                 status_response.get_json()["status"],
@@ -226,12 +222,143 @@ class ApiTests(unittest.TestCase):
                 result_response.get_json()["result"]
             )
 
-            # Проверяем, что задание действительно находится в SQLite
             new_storage = SQLiteStorage(str(db_path))
             restored = new_storage.get_job(job_id)
 
             self.assertIsNotNone(restored)
             self.assertEqual(restored.state, "delivered")
+
+    def test_each_http_request_gets_unique_correlation_id(self):
+        first = self.client.get("/health")
+        second = self.client.get("/health")
+
+        first_id = first.headers.get("X-Correlation-ID")
+        second_id = second.headers.get("X-Correlation-ID")
+
+        self.assertIsNotNone(first_id)
+        self.assertIsNotNone(second_id)
+        self.assertNotEqual(first_id, second_id)
+
+    def test_correlation_id_connects_job_creation_and_status_read(self):
+        logger = logging.getLogger("job_events")
+
+        with self.assertLogs(logger, level="INFO") as captured:
+            create_response = self.create_request(
+                key="correlation-test-key"
+            )
+
+            self.assertEqual(create_response.status_code, 201)
+
+            job_id = create_response.get_json()["id"]
+            create_correlation_id = create_response.headers[
+                "X-Correlation-ID"
+            ]
+
+            status_response = self.client.get(
+                f"/jobs/{job_id}"
+            )
+
+            self.assertEqual(status_response.status_code, 200)
+
+        status_correlation_id = status_response.headers[
+            "X-Correlation-ID"
+        ]
+
+        self.assertNotEqual(
+            create_correlation_id,
+            status_correlation_id,
+        )
+
+        records = [
+            json.loads(record.split(":", 2)[2])
+            for record in captured.output
+        ]
+
+        creation_events = [
+            record
+            for record in records
+            if record["event"] in (
+                "job_started",
+                "job_succeeded",
+                "job_failed",
+            )
+        ]
+
+        status_events = [
+            record
+            for record in records
+            if record["event"] == "job_status_read"
+        ]
+
+        self.assertTrue(creation_events)
+        self.assertTrue(status_events)
+
+        for record in creation_events:
+            self.assertEqual(record["job_id"], job_id)
+            self.assertEqual(
+                record["correlation_id"],
+                create_correlation_id,
+            )
+
+        self.assertEqual(len(status_events), 1)
+        self.assertEqual(status_events[0]["job_id"], job_id)
+        self.assertEqual(
+            status_events[0]["correlation_id"],
+            status_correlation_id,
+        )
+
+    def test_secret_from_message_is_not_written_to_logs(self):
+        secret = "ARTIFICIAL_SECRET_987654321"
+
+        logger = logging.getLogger("job_events")
+
+        with self.assertLogs(logger, level="INFO") as captured:
+            response = self.create_request(
+                key="secret-test-key",
+                data={
+                    "recipient": "user@example.com",
+                    "channel": "email",
+                    "text": secret,
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+
+        log_output = "\n".join(captured.output)
+
+        self.assertNotIn(secret, log_output)
+
+    
+    def test_health_live_returns_200(self):
+        response = self.client.get("/health/live")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "ok")
+
+    def test_health_ready_returns_200_when_database_is_available(self):
+        response = self.client.get("/health/ready")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "ready")
+
+    def test_health_ready_returns_503_when_database_is_unavailable(self):
+        self.storage.check_connection = Mock(
+            side_effect=RuntimeError("Database unavailable")
+        )
+
+        response = self.client.get("/health/ready")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.get_json()["status"],
+            "not_ready",
+        )
+        self.assertEqual(
+            response.get_json()["reason"],
+            "database_unavailable",
+        )
+
+
     def create_test_app(self, storage):
         adapter = Mock()
         adapter.send.return_value = "email-demo-001"

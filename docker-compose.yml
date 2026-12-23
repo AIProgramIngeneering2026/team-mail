@@ -1,0 +1,43 @@
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: team-mail-db
+    environment:
+      POSTGRES_DB: team_mail
+      POSTGRES_USER: team_mail
+      POSTGRES_PASSWORD: team_mail_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U team_mail -d team_mail"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: team-mail-app
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_URL: postgresql://team_mail:team_mail_password@db:5432/team_mail
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health/ready', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

@@ -2,8 +2,11 @@
 import hashlib
 import json
 import os
+import uuid
+import logging
+from datetime import datetime, timezone
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from dispatcher import Dispatcher
@@ -11,12 +14,16 @@ from email_tool import EmailTool
 from registry import Registry, UnknownOperationError
 from storage import (
     SQLiteStorage,
+    PostgresStorage,
     IdempotencyConflictError,
     JobNotFoundError,
 )
 from telegram_tool import TelegramTool
 from tool import ValidationError
 from job import InvalidTransitionError
+
+
+logger = logging.getLogger("job_events")
 
 
 def job_to_dict(job):
@@ -43,14 +50,31 @@ def error_response(code, message, status, details=None):
 
 def create_app(storage=None, dispatcher=None, email_adapter=None):
     app = Flask(__name__)
+
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 
+    @app.before_request
+    def assign_correlation_id():
+        g.correlation_id = str(uuid.uuid4())
+
+    @app.after_request
+    def add_correlation_id(response):
+        response.headers["X-Correlation-ID"] = g.correlation_id
+        return response
+
+    # Если задан DATABASE_URL, используем PostgreSQL.
+    # Иначе сохраняем SQLite для локального запуска и тестов.
     if storage is None:
-        db_path = os.environ.get(
-            "NOTIFICATIONS_DB",
-            "notifications.db",
-        )
-        storage = SQLiteStorage(db_path)
+        database_url = os.environ.get("DATABASE_URL")
+
+        if database_url:
+            storage = PostgresStorage(database_url)
+        else:
+            db_path = os.environ.get(
+                "NOTIFICATIONS_DB",
+                "notifications.db",
+            )
+            storage = SQLiteStorage(db_path)
 
     if dispatcher is None:
         registry = Registry()
@@ -85,6 +109,38 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
             500,
         )
 
+    # Liveness: приложение запущено и отвечает на запросы.
+    @app.route("/health/live", methods=["GET"])
+    def health_live():
+        return jsonify({"status": "ok"}), 200
+
+    # Readiness: приложение готово принимать запросы,
+    # а используемая база данных доступна.
+    @app.route("/health/ready", methods=["GET"])
+    def health_ready():
+        try:
+            storage.check_connection()
+        except Exception:
+            logger.warning(
+                json.dumps({
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "level": "WARNING",
+                    "event": "database_readiness_check",
+                    "correlation_id": g.correlation_id,
+                    "operation": "check_connection",
+                    "outcome": "failure",
+                    "error_code": "database_unavailable",
+                }, ensure_ascii=False)
+            )
+
+            return jsonify({
+                "status": "not_ready",
+                "reason": "database_unavailable",
+            }), 503
+
+        return jsonify({"status": "ready"}), 200
+
+    # Старый endpoint оставлен для обратной совместимости.
     @app.route("/health", methods=["GET"])
     def health():
         return jsonify({"status": "ok"}), 200
@@ -166,6 +222,7 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
                     data["channel"],
                     data["recipient"],
                     data["text"],
+                    correlation_id=g.correlation_id,
                 ),
             )
 
@@ -199,11 +256,37 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
         job = storage.get_job(job_id)
 
         if job is None:
+            record = {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "level": "WARNING",
+                "event": "job_status_read",
+                "job_id": job_id,
+                "correlation_id": g.correlation_id,
+                "operation": "get_status",
+                "outcome": "not_found",
+                "error_code": "not_found",
+            }
+
+            logger.warning(json.dumps(record, ensure_ascii=False))
+
             return error_response(
                 "not_found",
                 "Задание не найдено",
                 404,
             )
+
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": "INFO",
+            "event": "job_status_read",
+            "job_id": job.id,
+            "correlation_id": g.correlation_id,
+            "operation": "get_status",
+            "outcome": "success",
+            "error_code": None,
+        }
+
+        logger.info(json.dumps(record, ensure_ascii=False))
 
         return jsonify(job_to_dict(job)), 200
 
@@ -311,3 +394,4 @@ def create_app(storage=None, dispatcher=None, email_adapter=None):
 
 if __name__ == "__main__":
     create_app().run(debug=False)
+
